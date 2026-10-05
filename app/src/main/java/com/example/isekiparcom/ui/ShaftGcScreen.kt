@@ -11,6 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.*
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,7 +39,7 @@ fun ShaftGcScreen(navController: NavHostController) {
 
     val qrLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val qrContent = result.data?.getStringExtra("SCAN_RESULT") ?: return@rememberLauncherForActivityResult
+            val qrContent = result.data?.getStringExtra("qr_result") ?: return@rememberLauncherForActivityResult
             viewModel.handleQrScanned(qrContent)
         }
     }
@@ -56,7 +59,16 @@ fun ShaftGcScreen(navController: NavHostController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Shaft GC Validation") },
+                title = { Text("Shaft GC", color = MaterialTheme.colorScheme.onPrimary) },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary)
             )
         }
@@ -103,24 +115,95 @@ fun ShaftGcScreen(navController: NavHostController) {
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            viewModel.resultStatus.value?.let { res ->
-                Text("Hasil Prediksi: $res", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if(res=="OK") Color.Green else Color.Red)
-                Spacer(modifier = Modifier.height(16.dp))
+            // =====================================================
+            //                   POPUP RESULT
+            // =====================================================
+
+            if (viewModel.showResultPopup.value && viewModel.resultStatus.value != null) {
+                val status = viewModel.resultStatus.value!!
+                val popupColor = if (status == "OK") Color(0xFF4CAF50) else Color(0xFFE53935)
+
+                AlertDialog(
+                    onDismissRequest = {}, // Jangan bisa di-dismiss secara manual
+                    confirmButton = {},
+                    containerColor = popupColor,
+                    title = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                status,
+                                color = Color.White,
+                                fontSize = 69.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                )
             }
 
-            if (viewModel.showUploadButton.value) {
-                Button(
-                    onClick = { viewModel.uploadResult() },
-                    enabled = !viewModel.isUploading.value,
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+            // =====================================================
+            //                   BADGE BESAR OK / NG
+            // =====================================================
+
+            if (viewModel.popupFinished.value && viewModel.resultStatus.value != null) {
+                val status = viewModel.resultStatus.value!!
+                val color = if (status == "OK") Color(0xFF43A047) else Color(0xFFE53935)
+
+                val infiniteTransition = rememberInfiniteTransition(label = "")
+                val blinkColor by infiniteTransition.animateColor(
+                    initialValue = if (status == "OK") Color(0xFF43A047) else Color(0xFFE53935),
+                    targetValue = if (status == "OK") Color(0xFF8BD58E) else Color(0xFFFA7E75),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 600),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "blinkColor"
+                )
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = blinkColor)
                 ) {
-                    Text(if (viewModel.isUploading.value) "Mengunggah..." else "Upload Hasil")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = status,
+                            color = Color.White,
+                            fontSize = 60.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (viewModel.showUploadButton.value) {
+                    Button(
+                        onClick = { viewModel.uploadResult() },
+                        enabled = !viewModel.isUploading.value,
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Text(if (viewModel.isUploading.value) "Mengunggah..." else "Upload Hasil")
+                    }
                 }
             }
 
-            viewModel.saveSuccess.value?.let { success ->
-                if (success) {
-                    Text("Data berhasil disimpan!", color = Color.Green, fontWeight = FontWeight.Bold)
+            LaunchedEffect(viewModel.saveSuccess.value) {
+                if (viewModel.saveSuccess.value == true) {
+                    Toast.makeText(context, "Data berhasil disimpan!", Toast.LENGTH_SHORT).show()
+                    navController.navigate("record_list_shaft_gc") {
+                        popUpTo("shaft_gc") { inclusive = true }
+                    }
                 }
             }
         }

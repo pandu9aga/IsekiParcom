@@ -152,65 +152,82 @@ fun RecordListShaftGcScreen(navController: NavHostController) {
                 CircularProgressIndicator()
             }
         } else {
+            val horizontalScroll = rememberScrollState()
+
             SwipeRefresh(
                 state = rememberSwipeRefreshState(isRefreshing = isRefreshing),
                 onRefresh = {
                     isRefreshing = true
                     fetchRecords()
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
             ) {
-                if (records.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Tidak ada data record.", fontSize = 16.sp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(12.dp)
+                        .horizontalScroll(horizontalScroll)
+                ) {
+                    // 🔹 Tombol Scan di atas tabel
+                    Button(
+                        onClick = { navController.navigate("shaft_gc") },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.Start)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        Text("Scan")
                     }
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        val scrollState = rememberScrollState()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .horizontalScroll(scrollState)
-                                .padding(vertical = 12.dp)
-                        ) {
-                            Spacer(Modifier.width(16.dp))
-                            HeaderCell("No", 40.dp)
-                            HeaderCell("Sequence No", 120.dp)
-                            HeaderCell("Expected Text", 120.dp)
-                            HeaderCell("Prediction", 120.dp)
-                            HeaderCell("Result", 100.dp)
-                            HeaderCell("Time Record", 160.dp)
-                            Spacer(Modifier.width(16.dp))
-                        }
-                        Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
 
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .horizontalScroll(scrollState)
-                        ) {
-                            itemsIndexed(records) { index, item ->
-                                val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    // 🔹 Header Table
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(vertical = 8.dp)
+                    ) {
+                        HeaderText("No", 30.dp)
+                        HeaderText("No Tractor", 60.dp)
+                        HeaderText("Expected Text", 90.dp)
+                        HeaderText("Prediction", 90.dp)
+                        HeaderText("Result", 60.dp)
+                        HeaderText("Time Record", 100.dp)
+                    }
+
+                    Divider(color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+
+                    if (records.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                            Text("Tidak ada data record.", fontSize = 16.sp, textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                            itemsIndexed(records) { index, record ->
+                                val rowBg = if (index % 2 == 0)
+                                    MaterialTheme.colorScheme.surface
+                                else
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                                
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(bgColor)
-                                        .padding(vertical = 12.dp),
+                                        .background(rowBg)
+                                        .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Spacer(Modifier.width(16.dp))
-                                    DataCell((index + 1).toString(), 40.dp)
-                                    DataCell(item.noTractor, 120.dp)
-                                    DataCell(item.textRecord ?: "-", 120.dp)
-                                    DataCell(item.predictRecord ?: "-", 120.dp)
-                                    ResultCell(item.result, 100.dp)
-                                    DataCell(item.timeRecord, 160.dp)
-                                    Spacer(Modifier.width(16.dp))
+                                    CellText("${index + 1}", 30.dp)
+                                    CellText(record.noTractor, 60.dp)
+                                    CellText(record.textRecord ?: "-", 90.dp)
+                                    CellText(record.predictRecord ?: "-", 90.dp)
+                                    ResultBadge(record.result, 60.dp)
+                                    CellText(record.timeRecord, 100.dp)
                                 }
-                                Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
                             }
                         }
                     }
@@ -220,50 +237,3 @@ fun RecordListShaftGcScreen(navController: NavHostController) {
     }
 }
 
-@Composable
-private fun HeaderCell(text: String, width: Dp) {
-    Text(
-        text = text,
-        modifier = Modifier.width(width).padding(end = 8.dp),
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun DataCell(text: String, width: Dp) {
-    Text(
-        text = text,
-        modifier = Modifier.width(width).padding(end = 8.dp),
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurface
-    )
-}
-
-@Composable
-private fun ResultCell(result: String, width: Dp) {
-    val (bgColor, textColor) = when (result.uppercase()) {
-        "OK" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
-        "NG" -> Color(0xFFFFEBEE) to Color(0xFFC62828)
-        "NG-OK" -> Color(0xFFFFF3E0) to Color(0xFFEF6C00)
-        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Box(
-        modifier = Modifier
-            .width(width - 8.dp)
-            .background(bgColor, RoundedCornerShape(4.dp))
-            .padding(vertical = 4.dp, horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = result,
-            color = textColor,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
-        )
-    }
-    Spacer(modifier = Modifier.width(8.dp))
-}

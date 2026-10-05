@@ -38,6 +38,7 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
     val showCaptureButton = mutableStateOf(false)
     val capturedPhotoFile = mutableStateOf<File?>(null)
     val resultStatus = mutableStateOf<String?>(null)
+    val predictionText = mutableStateOf<String?>(null)
     val showUploadButton = mutableStateOf(false)
     val saveSuccess = mutableStateOf<Boolean?>(null)
 
@@ -50,19 +51,29 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
         resetScanStates()
         
         viewModelScope.launch(Dispatchers.IO) {
-            val json = JSONObject().apply {
-                put("qr_code", rawQr)
-            }
-            val mediaType = "application/json; charset=utf-8".toMediaType()
-            val body = RequestBody.create(mediaType, json.toString())
-            val request = Request.Builder()
-                .url("$apiUrl/shaft-gc/plan")
-                .post(body)
-                .build()
-
             try {
+                val json = JSONObject().apply {
+                    put("qr_code", rawQr)
+                }
+                val mediaType = "application/json; charset=utf-8".toMediaType()
+                val body = RequestBody.create(mediaType, json.toString())
+                
+                val requestUrl = "$apiUrl/shaft-gc/plan"
+                Log.d("API_DEBUG", "POST Request to: $requestUrl")
+                Log.d("API_DEBUG", "Payload: ${json.toString()}")
+
+                val request = Request.Builder()
+                    .url(requestUrl)
+                    .header("Accept", "application/json")
+                    .post(body)
+                    .build()
+
                 val response = client.newCall(request).execute()
                 val responseBodyStr = response.body?.string() ?: "{}"
+                
+                Log.d("API_DEBUG", "Response Code: ${response.code}")
+                Log.d("API_DEBUG", "Response Body: $responseBodyStr")
+
                 val respJson = JSONObject(responseBodyStr)
                 val status = respJson.optString("status")
                 val message = respJson.optString("message")
@@ -76,9 +87,9 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
                         showCaptureButton.value = false
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
-                    validationMessage.value = "API Error: ${e.message}"
+                    validationMessage.value = "Error: ${e.message}"
                     showCaptureButton.value = false
                 }
             }
@@ -96,6 +107,7 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
 
                 withContext(Dispatchers.Main) {
                     resultStatus.value = result
+                    predictionText.value = predictedCode
                     capturedPhotoFile.value = compressedFile
                     showUploadButton.value = true
 
@@ -139,11 +151,13 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
         val result = resultStatus.value ?: run { isUploading.value = false; return }
         val photoFile = capturedPhotoFile.value ?: run { isUploading.value = false; return }
 
+        val predicted = predictionText.value ?: result
+
         val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("qr_code", qr)
             .addFormDataPart("result_status", result)
             .addFormDataPart("expected_text", expected)
-            .addFormDataPart("prediction_text", result) // Or actual prediction
+            .addFormDataPart("prediction_text", predicted)
 
         val fileBody = RequestBody.create("image/jpeg".toMediaType(), photoFile)
         multipart.addFormDataPart("photo", photoFile.name, fileBody)
@@ -154,6 +168,7 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
             try {
                 val request = Request.Builder()
                     .url("$apiUrl/shaft-gc/save")
+                    .header("Accept", "application/json")
                     .post(requestBody)
                     .build()
                 val response = client.newCall(request).execute()
