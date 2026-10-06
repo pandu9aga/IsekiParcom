@@ -86,10 +86,25 @@ class TfliteInference(
 
             Log.d(TAG, "Resizing image to: $width x $height")
 
-            val tensorImage = TensorImage.fromBitmap(bitmap)
+            // 1. Resize manual terlebih dahulu (agar proses piksel tidak terlalu berat)
+            val scaledBitmap = Bitmap.createScaledBitmap(bitmap, width, height, true)
+            
+            // 2. Terapkan Edge Enhancement JIKA modelnya Shaft GC
+            // (Kita asumsikan label "shaft_gc" atau modelnya untuk shaft gc. Karena kita tidak simpan path, 
+            // kita bisa cek dari labels apakah ini model shaft gc).
+            val isShaftGc = labels.any { it.contains("gc_23", ignoreCase = true) || it.contains("gc_25", ignoreCase = true) }
+            
+            val finalBitmap = if (isShaftGc) {
+                Log.d(TAG, "Applying manual Edge Enhancement for Shaft GC...")
+                enhanceEdges(scaledBitmap)
+            } else {
+                scaledBitmap
+            }
+
+            val tensorImage = TensorImage.fromBitmap(finalBitmap)
             val processor = ImageProcessor.Builder()
-                .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
-                .add(NormalizeOp(mean, std)) // 🔥 Gunakan mean & std dari constructor
+                // ResizeOp kita hilangkan dari sini karena sudah di-resize manual di atas
+                .add(NormalizeOp(mean, std))
                 .build()
             val resized = processor.process(tensorImage)
 
@@ -143,5 +158,62 @@ class TfliteInference(
         } catch (e: Exception) {
             Log.e(TAG, "Error closing interpreter", e)
         }
+    }
+
+    // Fungsi Kotlin Manual untuk meniru Canny Edge Detection & Binarization
+    private fun enhanceEdges(src: Bitmap): Bitmap {
+        val width = src.width
+        val height = src.height
+        val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+
+        val pixels = IntArray(width * height)
+        src.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        // 1. Grayscale (Hitam Putih)
+        val grayPixels = IntArray(width * height)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xff
+            val g = (p shr 8) and 0xff
+            val b = p and 0xff
+            val gray = (r * 0.299 + g * 0.587 + b * 0.114).toInt()
+            grayPixels[i] = gray
+        }
+
+        // 2. Laplacian Edge Filter (Deteksi Garis) & Thresholding
+        val edgePixels = IntArray(width * height)
+        val threshold = 35 // Sensitivitas (semakin kecil, semakin banyak debu terdeteksi jadi tepi)
+
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val idx = y * width + x
+
+                // Abaikan tepi gambar (border)
+                if (y == 0 || y == height - 1 || x == 0 || x == width - 1) {
+                    edgePixels[idx] = 0xFFFFFFFF.toInt() // Putih
+                    continue
+                }
+
+                val top = grayPixels[idx - width]
+                val bottom = grayPixels[idx + width]
+                val left = grayPixels[idx - 1]
+                val right = grayPixels[idx + 1]
+                val center = grayPixels[idx]
+
+                // Filter Kernel Laplacian sederhana
+                var sum = top + bottom + left + right - 4 * center
+                if (sum < 0) sum = -sum // Absolute value
+                
+                // 3. Thresholding Binarization: Jika terdeteksi tepi (sum > threshold),
+                // jadikan Hitam pekat (0), jika tidak jadikan Putih murni (255)
+                val color = if (sum > threshold) 0 else 255
+
+                // Encode kembali ke ARGB
+                edgePixels[idx] = (0xFF shl 24) or (color shl 16) or (color shl 8) or color
+            }
+        }
+
+        dest.setPixels(edgePixels, 0, width, 0, 0, width, height)
+        return dest
     }
 }
