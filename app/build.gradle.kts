@@ -101,4 +101,7 @@ dependencies {
     implementation(libs.okhttp)
 
     implementation("com.google.android.exoplayer:exoplayer:2.19.1")
+
+    // OpenCV
+    implementation("com.quickbirdstudios:opencv:4.5.3.0")
 }

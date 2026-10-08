@@ -81,56 +81,56 @@ class ShaftGcViewModelV2(private val context: Context) : ViewModel() {
     fun processImage(bitmap: Bitmap) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // 1. Resize gambar ke ukuran kecil (300x300)
-                // Ini sangat PENTING karena kamera HP memiliki resolusi berbeda (bisa 4K).
-                // Jika tidak di-resize, ketebalan piksel garis akan berbeda-beda (bisa 50 piksel, bisa 5 piksel)
-                // sehingga jarak perbandingan atas-bawah (y-4 dan y+4) menjadi salah.
-                val scaledBitmap = Bitmap.createScaledBitmap(bitmap, 300, 300, true)
-                val width = scaledBitmap.width
-                val height = scaledBitmap.height
-                val pixels = IntArray(width * height)
-                scaledBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                // Gunakan OpenCV
+                val mat = org.opencv.core.Mat()
+                org.opencv.android.Utils.bitmapToMat(bitmap, mat)
                 
-                // Fokus pada kotak di TENGAH-BAWAH
-                val startY = (height * 0.5).toInt()
-                val endY = (height * 0.9).toInt()
-                val startX = (width * 0.25).toInt()
-                val endX = (width * 0.75).toInt()
+                // Resize ke ukuran yang konsisten (lebar 500)
+                val resizedMat = org.opencv.core.Mat()
+                val scale = 500.0 / mat.cols()
+                val newHeight = (mat.rows() * scale).toInt()
+                org.opencv.imgproc.Imgproc.resize(mat, resizedMat, org.opencv.core.Size(500.0, newHeight.toDouble()))
                 
-                var maxRowEdgeSum = 0
+                // Crop area tengah bawah (tempat shaft biasanya berada)
+                val startY = (newHeight * 0.4).toInt()
+                val endY = (newHeight * 0.9).toInt()
+                val startX = (500 * 0.2).toInt()
+                val endX = (500 * 0.8).toInt()
+                val rect = org.opencv.core.Rect(startX, startY, endX - startX, endY - startY)
+                val croppedMat = org.opencv.core.Mat(resizedMat, rect)
                 
-                for (y in startY until endY) {
-                    var rowEdgeSum = 0
-                    for (x in startX until endX) {
-                        val pTop = pixels[(y - 3) * width + x]
-                        val pBottom = pixels[(y + 3) * width + x]
-                        
-                        val grayTop = ((pTop shr 16 and 0xFF) * 0.299 + (pTop shr 8 and 0xFF) * 0.587 + (pTop and 0xFF) * 0.114).toInt()
-                        val grayBottom = ((pBottom shr 16 and 0xFF) * 0.299 + (pBottom shr 8 and 0xFF) * 0.587 + (pBottom and 0xFF) * 0.114).toInt()
-                        
-                        val diff = Math.abs(grayBottom - grayTop)
-                        
-                        // KUNCI: Abaikan beda warna yang kecil (bayangan, pantulan cahaya, atau tekstur besi halus)
-                        // Hanya hitung lonjakan kontras yang sangat tajam (ciri khas garis lekukan dalam)
-                        if (diff > 35) {
-                            rowEdgeSum += diff
-                        }
-                    }
-                    
-                    if (rowEdgeSum > maxRowEdgeSum) {
-                        maxRowEdgeSum = rowEdgeSum
-                    }
-                }
+                // 1. Grayscale
+                val gray = org.opencv.core.Mat()
+                org.opencv.imgproc.Imgproc.cvtColor(croppedMat, gray, org.opencv.imgproc.Imgproc.COLOR_BGR2GRAY)
                 
-                val spanWidth = endX - startX
-                // Ambang batas (threshold): Cukup rendah, karena sekarang kita hanya menghitung piksel yang benar-benar kontras tajam.
-                // Jika dari 150 piksel (spanWidth), ada sekitar 30 piksel yang membentuk garis gelap tajam (masing-masing skor 40)
-                // maka 30 * 40 = 1200. Mari kita set threshold di 1000.
-                val thresholdScore = 1000
+                // 2. CLAHE (Kontras)
+                val clahe = org.opencv.imgproc.Imgproc.createCLAHE(7.0, org.opencv.core.Size(4.0, 4.0))
+                val contrast = org.opencv.core.Mat()
+                clahe.apply(gray, contrast)
                 
-                Log.d("ShaftGcViewModelV2", "Max Row Edge Sum: $maxRowEdgeSum, Target Threshold: $thresholdScore")
+                // 3. Gaussian Blur (Hapus noise)
+                val blurred = org.opencv.core.Mat()
+                org.opencv.imgproc.Imgproc.GaussianBlur(contrast, blurred, org.opencv.core.Size(5.0, 5.0), 0.0)
                 
-                val predictedCode = if (maxRowEdgeSum > thresholdScore) "gc_25" else "gc_23"
+                // 4. Canny Edge
+                val edges = org.opencv.core.Mat()
+                org.opencv.imgproc.Imgproc.Canny(blurred, edges, 50.0, 150.0)
+                
+                // 5. Dilation (Tebalkan garis tepi)
+                val kernel = org.opencv.core.Mat.ones(3, 3, org.opencv.core.CvType.CV_8U)
+                val thickEdges = org.opencv.core.Mat()
+                org.opencv.imgproc.Imgproc.dilate(edges, thickEdges, kernel)
+                
+                // Hitung jumlah piksel putih (garis terdeteksi)
+                val whitePixelsCount = org.opencv.core.Core.countNonZero(thickEdges)
+                
+                // Ambang batas jumlah piksel putih. 
+                // Jika banyak garis (lekukan panjang), maka piksel putih akan di atas ambang batas.
+                val thresholdScore = 100
+                
+                Log.d("ShaftGcViewModelV2", "OpenCV White Pixels (Edges): $whitePixelsCount, Target Threshold: $thresholdScore")
+                
+                val predictedCode = if (whitePixelsCount > thresholdScore) "gc_25" else "gc_23"
                 
                 val expected = expectedText.value ?: ""
                 val result = if (predictedCode.trim() == expected.trim()) "OK" else "NG"

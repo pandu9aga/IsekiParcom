@@ -38,6 +38,7 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
     val showCaptureButton = mutableStateOf(false)
     val capturedPhotoFile = mutableStateOf<File?>(null)
     val resultStatus = mutableStateOf<String?>(null)
+    val confidences = mutableStateOf<Map<String, Float>>(emptyMap())
     val predictionText = mutableStateOf<String?>(null)
     val showUploadButton = mutableStateOf(false)
     val saveSuccess = mutableStateOf<Boolean?>(null)
@@ -99,13 +100,25 @@ class ShaftGcViewModel(private val context: Context) : ViewModel() {
     fun processImage(bitmap: Bitmap) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val predictedCode = tflite?.run(bitmap) ?: "UNKNOWN"
+                val tfliteResult = tflite?.runWithResult(bitmap)
+                var predictedCode = tfliteResult?.predictedCode ?: "UNKNOWN"
+                
+                // --- LOGIKA OVERRIDE THRESHOLD ---
+                // Jika kepercayaan model untuk "gc_25" mencapai threshold tertentu (misal 20%), 
+                // paksa hasil tebakan menjadi gc_25.
+                // Anda bisa mengubah angka 0.2f (20%) ini sesuai keinginan!
+                val gc25Confidence = tfliteResult?.confidences?.get("gc_25") ?: 0f
+                if (gc25Confidence > 0.5f) { // Jika lebih dari 15% yakin itu gc_25
+                    predictedCode = "gc_25"
+                }
+                
                 val expected = expectedText.value ?: ""
                 val result = if (predictedCode.trim() == expected.trim()) "OK" else "NG"
 
                 val compressedFile = compressBitmap(bitmap, 500)
 
                 withContext(Dispatchers.Main) {
+                    confidences.value = tfliteResult?.confidences ?: emptyMap()
                     resultStatus.value = result
                     predictionText.value = predictedCode
                     capturedPhotoFile.value = compressedFile

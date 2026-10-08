@@ -11,6 +11,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -94,11 +95,51 @@ fun CameraCaptureScreenShaft(
         }
     }
 
+    LaunchedEffect(camera) {
+        camera?.let { cam ->
+            // Tunggu sebentar hingga preview view me-render ukurannya
+            delay(500)
+            
+            // Set otomatis zoom. Linear zoom 0.0 - 1.0. 
+            // setZoomRatio lebih eksplisit, misal 2.0f berarti 2x zoom
+            val targetZoomRatio = 2.5f
+            val cameraInfo = cam.cameraInfo
+            val zoomState = cameraInfo.zoomState.value
+            if (zoomState != null) {
+                val minZoom = zoomState.minZoomRatio
+                val maxZoom = zoomState.maxZoomRatio
+                val clampedZoom = targetZoomRatio.coerceIn(minZoom, maxZoom)
+                cam.cameraControl.setZoomRatio(clampedZoom)
+                // Memperbarui zoomScale ke rentang linear untuk pinch-to-zoom jika dibutuhkan
+                zoomScale = (clampedZoom - minZoom) / (maxZoom - minZoom)
+            }
+
+            // Set otomatis fokus ke tengah
+            val w = previewView.width.toFloat()
+            val h = previewView.height.toFloat()
+            if (w > 0 && h > 0) {
+                val factory = previewView.meteringPointFactory
+                val point = factory.createPoint(w / 2f, h / 2f)
+                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build()
+                cam.cameraControl.startFocusAndMetering(action)
+            }
+        }
+    }
+
     fun toggleFlashlight() {
         val cameraInfo = camera?.cameraInfo ?: return
         if (!cameraInfo.hasFlashUnit()) return
         isFlashlightOn = !isFlashlightOn
         camera?.cameraControl?.enableTorch(isFlashlightOn)
+    }
+
+    fun autoFocus(tapX: Float, tapY: Float) {
+        camera?.cameraControl?.let { control ->
+            val factory = previewView.meteringPointFactory
+            val point = factory.createPoint(tapX, tapY)
+            val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build()
+            control.startFocusAndMetering(action)
+        }
     }
 
     if (!hasCameraPermission) {
@@ -134,10 +175,19 @@ fun CameraCaptureScreenShaft(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                autoFocus(offset.x, offset.y)
+                            }
+                        )
+                    }
+                    .pointerInput(Unit) {
                         detectTransformGestures { _, _, zoom, _ ->
-                            val newZoom = (zoomScale * zoom).coerceIn(0.1f, 10f)
-                            camera?.cameraControl?.setLinearZoom(newZoom)
-                            zoomScale = newZoom
+                            val currentZoomRatio = camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f
+                            val minZoom = camera?.cameraInfo?.zoomState?.value?.minZoomRatio ?: 1f
+                            val maxZoom = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 10f
+                            val newZoomRatio = (currentZoomRatio * zoom).coerceIn(minZoom, maxZoom)
+                            camera?.cameraControl?.setZoomRatio(newZoomRatio)
                         }
                     }
             )

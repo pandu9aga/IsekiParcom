@@ -45,7 +45,7 @@ fun ShaftGcScreen(navController: NavHostController) {
     }
 
     if (showCamera) {
-        CameraCaptureScreen(
+        CameraCaptureScreenShaft(
             onPhotoCaptured = { file ->
                 showCamera = false
                 val bitmap = BitmapFactory.decodeFile(file.absolutePath)
@@ -186,6 +186,25 @@ fun ShaftGcScreen(navController: NavHostController) {
                 }
                 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                if (viewModel.confidences.value.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("Tingkat Kepercayaan Model:", fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            viewModel.confidences.value.forEach { (label, prob) ->
+                                Text(
+                                    text = "$label: ${(prob * 100).toInt()}%",
+                                    fontSize = 16.sp
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
 
                 if (viewModel.showUploadButton.value) {
                     Button(

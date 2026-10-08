@@ -12,7 +12,6 @@ import com.example.isekiparcom.ui.BearingKoyoScreen
 import com.example.isekiparcom.ui.BearingShaftScreen
 import com.example.isekiparcom.ui.BearingMetalScreen
 import com.example.isekiparcom.ui.DashboardScreen
-import com.example.isekiparcom.ui.ShaftGcScreenV2
 import com.example.isekiparcom.ui.RecordListShaftGcScreen
 import com.example.isekiparcom.ui.JointUniversalScreen
 import com.example.isekiparcom.ui.RecordListBearingKbcScreen
@@ -21,10 +20,23 @@ import com.example.isekiparcom.ui.RecordListJointUniversalScreen
 import com.example.isekiparcom.ui.RecordListRingSynchronizerScreen
 import com.example.isekiparcom.ui.RingSynchronizerScreen
 import com.example.isekiparcom.ui.theme.IsekiParcomTheme
+import com.example.isekiparcom.ui.ShaftGcScreenV2
+import org.opencv.android.OpenCVLoader
+import android.util.Log
+import android.widget.Toast
+import com.example.isekiparcom.ui.ShaftGcScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        if (!OpenCVLoader.initDebug()) {
+            Log.e("OpenCV", "Unable to load OpenCV!")
+            Toast.makeText(this, "Gagal memuat modul OpenCV!", Toast.LENGTH_LONG).show()
+        } else {
+            Log.d("OpenCV", "OpenCV loaded successfully!")
+        }
+
         setContent {
             IsekiParcomTheme {
                 IsekiParcomApp()
@@ -38,7 +50,7 @@ fun IsekiParcomApp() {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = "dashboard") {
         composable("dashboard") { DashboardScreen(navController) }
-        composable("shaft_gc") { ShaftGcScreenV2(navController) }
+        composable("shaft_gc") { ShaftGcScreen(navController) }
         composable("record_list_shaft_gc") { RecordListShaftGcScreen(navController) }
         composable("ring_synchronizer") { RingSynchronizerScreen(navController) }
         composable("record_list_ring") { RecordListRingSynchronizerScreen(navController) }

@@ -18,8 +18,8 @@ class TfliteInference(
     context: Context,
     modelAssetPath: String, // Contoh: "ring_synchronizer/model_unquant.tflite"
     labelsAssetPath: String, // Contoh: "ring_synchronizer/labels.txt"
-    private val mean: Float = 0f,
-    private val std: Float = 255f
+    private val mean: Float = 127.5f,
+    private val std: Float = 127.5f
 ) {
     private var interpreter: Interpreter? = null
     private var labels = listOf<String>()
@@ -39,15 +39,12 @@ class TfliteInference(
 
             Log.d(TAG, "Model loaded successfully from: $modelAssetPath")
             Log.d(TAG, "Labels loaded: ${labels.size} classes")
-            // Log.d(TAG, "Full Labels list: $labels") // Comment jika terlalu panjang
-
         } catch (e: Exception) {
-            Log.e(TAG, "Error initializing TFLite from paths: $modelAssetPath, $labelsAssetPath", e)
+            Log.e(TAG, "Error initializing TFLite", e)
             e.printStackTrace()
         }
     }
 
-    // Fungsi untuk memuat model dari assets
     private fun loadModelFile(context: Context, modelPath: String): MappedByteBuffer {
         val fileDescriptor = context.assets.openFd(modelPath)
         val inputStream = FileInputStream(fileDescriptor.fileDescriptor)
@@ -63,7 +60,7 @@ class TfliteInference(
         return context.assets.open(labelsPath)
             .bufferedReader()
             .readLines()
-            .filter { it.isNotBlank() } // 🔥 Filter baris kosong
+            .filter { it.isNotBlank() }
     }
 
     fun run(bitmap: Bitmap): String {
@@ -79,35 +76,22 @@ class TfliteInference(
 
         try {
             val inputShape = interpreter.getInputTensor(0).shape()
-            Log.d(TAG, "Model input shape: ${inputShape.contentToString()}")
-
             val height = inputShape[1]
             val width = inputShape[2]
 
-            Log.d(TAG, "Resizing image to: $width x $height")
+            // 1. Resize manual
+            val finalBitmap = Bitmap.createScaledBitmap(bitmap, width, height, true)
 
-            // 1. Resize manual terlebih dahulu (agar proses piksel tidak terlalu berat)
-            val scaledBitmap = Bitmap.createScaledBitmap(bitmap, width, height, true)
+            // 2. Tentukan tipe tensor dari model (biasanya FLOAT32 untuk Teachable Machine)
+            val inputDataType = interpreter.getInputTensor(0).dataType()
+            val tensorImage = TensorImage(inputDataType)
+            tensorImage.load(finalBitmap)
             
-            // 2. Terapkan Edge Enhancement JIKA modelnya Shaft GC
-            // (Kita asumsikan label "shaft_gc" atau modelnya untuk shaft gc. Karena kita tidak simpan path, 
-            // kita bisa cek dari labels apakah ini model shaft gc).
-            val isShaftGc = labels.any { it.contains("gc_23", ignoreCase = true) || it.contains("gc_25", ignoreCase = true) }
-            
-            val finalBitmap = if (isShaftGc) {
-                Log.d(TAG, "Applying manual Edge Enhancement for Shaft GC...")
-                enhanceEdges(scaledBitmap)
-            } else {
-                scaledBitmap
-            }
-
-            val tensorImage = TensorImage.fromBitmap(finalBitmap)
             val processor = ImageProcessor.Builder()
                 // ResizeOp kita hilangkan dari sini karena sudah di-resize manual di atas
                 .add(NormalizeOp(mean, std))
                 .build()
             val resized = processor.process(tensorImage)
-
             val outputBuffer = org.tensorflow.lite.support.tensorbuffer.TensorBuffer
                 .createFixedSize(intArrayOf(1, labels.size), org.tensorflow.lite.DataType.FLOAT32)
 
@@ -160,60 +144,48 @@ class TfliteInference(
         }
     }
 
-    // Fungsi Kotlin Manual untuk meniru Canny Edge Detection & Binarization
-    private fun enhanceEdges(src: Bitmap): Bitmap {
-        val width = src.width
-        val height = src.height
-        val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    fun runWithResult(bitmap: Bitmap): TfliteResult? {
+        val interpreter = this.interpreter ?: return null
+        if (labels.isEmpty()) return null
 
-        val pixels = IntArray(width * height)
-        src.getPixels(pixels, 0, width, 0, 0, width, height)
+        try {
+            val inputShape = interpreter.getInputTensor(0).shape()
+            val height = inputShape[1]
+            val width = inputShape[2]
 
-        // 1. Grayscale (Hitam Putih)
-        val grayPixels = IntArray(width * height)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val r = (p shr 16) and 0xff
-            val g = (p shr 8) and 0xff
-            val b = p and 0xff
-            val gray = (r * 0.299 + g * 0.587 + b * 0.114).toInt()
-            grayPixels[i] = gray
-        }
+            val finalBitmap = Bitmap.createScaledBitmap(bitmap, width, height, true)
+            val inputDataType = interpreter.getInputTensor(0).dataType()
+            val tensorImage = TensorImage(inputDataType)
+            tensorImage.load(finalBitmap)
+            
+            val processor = ImageProcessor.Builder()
+                .add(NormalizeOp(mean, std))
+                .build()
+            val resized = processor.process(tensorImage)
+            val outputBuffer = org.tensorflow.lite.support.tensorbuffer.TensorBuffer
+                .createFixedSize(intArrayOf(1, labels.size), org.tensorflow.lite.DataType.FLOAT32)
 
-        // 2. Laplacian Edge Filter (Deteksi Garis) & Thresholding
-        val edgePixels = IntArray(width * height)
-        val threshold = 35 // Sensitivitas (semakin kecil, semakin banyak debu terdeteksi jadi tepi)
+            interpreter.run(resized.buffer, outputBuffer.buffer)
+            val probabilities = outputBuffer.floatArray
 
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val idx = y * width + x
-
-                // Abaikan tepi gambar (border)
-                if (y == 0 || y == height - 1 || x == 0 || x == width - 1) {
-                    edgePixels[idx] = 0xFFFFFFFF.toInt() // Putih
-                    continue
-                }
-
-                val top = grayPixels[idx - width]
-                val bottom = grayPixels[idx + width]
-                val left = grayPixels[idx - 1]
-                val right = grayPixels[idx + 1]
-                val center = grayPixels[idx]
-
-                // Filter Kernel Laplacian sederhana
-                var sum = top + bottom + left + right - 4 * center
-                if (sum < 0) sum = -sum // Absolute value
-                
-                // 3. Thresholding Binarization: Jika terdeteksi tepi (sum > threshold),
-                // jadikan Hitam pekat (0), jika tidak jadikan Putih murni (255)
-                val color = if (sum > threshold) 0 else 255
-
-                // Encode kembali ke ARGB
-                edgePixels[idx] = (0xFF shl 24) or (color shl 16) or (color shl 8) or color
+            val confidenceMap = mutableMapOf<String, Float>()
+            probabilities.forEachIndexed { index, prob ->
+                val labelAt = labels.getOrNull(index) ?: "???"
+                confidenceMap[extractCode(labelAt)] = prob
             }
-        }
 
-        dest.setPixels(edgePixels, 0, width, 0, 0, width, height)
-        return dest
+            val maxIndex = probabilities.indices.maxByOrNull { probabilities[it] } ?: 0
+            val predictedLabel = labels.getOrNull(maxIndex) ?: "unknown"
+            
+            return TfliteResult(extractCode(predictedLabel), confidenceMap)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error during runWithResult", e)
+            return null
+        }
     }
 }
+
+data class TfliteResult(
+    val predictedCode: String,
+    val confidences: Map<String, Float>
+)
