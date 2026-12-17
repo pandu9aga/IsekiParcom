@@ -166,9 +166,11 @@ fun RecordListJointUniversalScreen(navController: NavHostController) {
                         Text("Scan")
                     }
 
+                    val tableWidth = 540.dp
+
                     Row(
                         Modifier
-                            .fillMaxWidth()
+                            .width(tableWidth)
                             .background(
                                 MaterialTheme.colorScheme.primaryContainer,
                                 RoundedCornerShape(4.dp)
@@ -184,12 +186,16 @@ fun RecordListJointUniversalScreen(navController: NavHostController) {
                         HeaderText("Time", 100.dp)
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                    HorizontalDivider(
+                        modifier = Modifier.width(tableWidth),
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                    )
 
                     if (records.isEmpty()) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .width(tableWidth)
+                                .fillMaxHeight()
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -202,7 +208,9 @@ fun RecordListJointUniversalScreen(navController: NavHostController) {
                         }
                     } else {
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .width(tableWidth)
+                                .fillMaxHeight()
                         ) {
                             itemsIndexed(records) { index, record ->
                                 val rowBg = if (index % 2 == 0)
@@ -212,7 +220,7 @@ fun RecordListJointUniversalScreen(navController: NavHostController) {
 
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .width(tableWidth)
                                         .background(rowBg)
                                         .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
